@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recouvrement automatique — BWAI 2026 Cas 1</title>
+<style>
+  :root { --bleu:#12306B; --bleu-clair:#EAF0FA; --texte:#1B2430; --gris:#5A6577; --rouge:#B3261E; --vert:#146C2E; --orange:#9A5B00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui, sans-serif; color:var(--texte); background:#F7F9FC; }
+  header { background:var(--bleu); color:#fff; padding:20px 24px; }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; opacity:.85; font-size:14px; }
+  main { max-width:980px; margin:0 auto; padding:20px; }
+  .cartes { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
+  .carte { background:#fff; border:1px solid #DCE3EE; border-radius:10px; padding:14px; }
+  .carte b { font-size:24px; display:block; }
+  .carte span { color:var(--gris); font-size:13px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid #DCE3EE; border-radius:10px; overflow:hidden; }
+  th, td { padding:10px; text-align:left; font-size:14px; border-bottom:1px solid #EDF1F7; }
+  th { background:var(--bleu-clair); }
+  .tag { padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; }
+  .t-litige { background:#FDECEA; color:var(--rouge); }
+  .t-eleve { background:#FFF3E0; color:var(--orange); }
+  .t-retard { background:var(--bleu-clair); color:var(--bleu); }
+  .t-ok { background:#E6F4EA; color:var(--vert); }
+  button { background:var(--bleu); color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:14px; cursor:pointer; margin-right:8px; }
+  button.secondaire { background:#fff; color:var(--bleu); border:1px solid var(--bleu); }
+  section { margin-top:20px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .msg { background:#fff; border:1px solid #DCE3EE; border-left:4px solid var(--bleu); border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:14px; }
+  .msg small { color:var(--gris); display:block; margin-bottom:4px; }
+  #journal { background:#0F1B2E; color:#D7E3F5; border-radius:10px; padding:14px; font-family:ui-monospace, monospace; font-size:12.5px; white-space:pre-wrap; max-height:260px; overflow:auto; }
+  .formule { color:var(--gris); font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Recouvrement automatique des factures impayées</h1>
+  <p>BWAI 2026 — Cas 1 · Données fictives · Canal WhatsApp/SMS simulé · Date de référence : 26 novembre 2026</p>
+</header>
+<main>
+  <div class="cartes">
+    <div class="carte"><b id="kpi-total">—</b><span>Montant total à recouvrer (FCFA)</span></div>
+    <div class="carte"><b id="kpi-retard">—</b><span>Factures en retard</span></div>
+    <div class="carte"><b id="kpi-escalade">—</b><span>Escalades humaines (litige / montant élevé)</span></div>
+    <div class="carte"><b id="kpi-relances">0</b><span>Relances envoyées (simulées)</span></div>
+  </div>
+
+  <div>
+    <button id="btn-relances">Générer les relances dues</button>
+    <button id="btn-paiement" class="secondaire">Simuler un paiement (F-102 : 140 000 FCFA)</button>
+  </div>
+
+  <section>
+    <h2>Liste priorisée des créances</h2>
+    <table>
+      <thead><tr><th>Facture</th><th>Client</th><th>Solde (FCFA)</th><th>Retard</th><th>Score</th><th>Statut</th><th>Prochaine action</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <p class="formule">Formule du score, affichée et rejouable : <b>score = solde × jours de retard</b>. Litige ou solde ≥ 500 000 FCFA : escalade humaine, aucun envoi automatique.</p>
+  </section>
+
+  <section>
+    <h2>Relances générées (canal simulé)</h2>
+    <div id="relances"><p class="formule">Aucune relance pour le moment. Cliquez sur « Générer les relances dues ».</p></div>
+  </section>
+
+  <section>
+    <h2>Journal d'audit</h2>
+    <div id="journal"></div>
+  </section>
+</main>
+<script>
+const REF = new Date("2026-11-26");
+const clients = {C01:"Boutique Adjaï",C02:"Quincaillerie Dossou",C03:"Atelier Sossa",C04:"Supérette La Paix",C05:"Garage Mègnon",C06:"Librairie Espoir",C07:"Restaurant Le Baobab",C08:"Pharmacie du Centre"};
+const canaux = {C01:"WhatsApp",C02:"WhatsApp",C03:"SMS",C04:"WhatsApp",C05:"WhatsApp",C06:"SMS",C07:"WhatsApp",C08:"WhatsApp"};
+let factures = [
+  {id:"F-101",c:"C01",m:85000,ech:"2026-11-09"},{id:"F-102",c:"C02",m:240000,ech:"2026-11-04"},
+  {id:"F-103",c:"C03",m:45000,ech:"2026-11-22"},{id:"F-104",c:"C04",m:320000,ech:"2026-10-27"},
+  {id:"F-105",c:"C05",m:120000,ech:"2026-11-17"},{id:"F-106",c:"C06",m:30000,ech:"2026-11-27"},
+  {id:"F-107",c:"C07",m:175000,ech:"2026-11-12"},{id:"F-108",c:"C08",m:610000,ech:"2026-11-01"},
+  {id:"F-109",c:"C01",m:60000,ech:"2026-11-25"},{id:"F-110",c:"C04",m:95000,ech:"2026-11-15"},
+  {id:"F-111",c:"C02",m:150000,ech:"2026-11-19"},{id:"F-112",c:"C07",m:40000,ech:"2026-11-08"}
+];
+let paiements = {"F-102":100000,"F-105":50000,"F-112":40000,"F-107":75000};
+const contestations = {"F-104":"Quantité livrée contestée (12 cartons reçus sur 15)"};
+const envoyees = new Set();
+const journal = [];
+const fmt = n => n.toLocaleString("fr-FR");
+function niveau(retard){ return retard>=15?3:retard>=7?2:retard>=3?1:0; }
+function analyser(){
+  const lignes = factures.map(f=>{
+    const solde = f.m - (paiements[f.id]||0);
+    const retard = solde>0 ? Math.max(0, Math.round((REF - new Date(f.ech))/86400000)) : 0;
+    let statut, action, score, classe;
+    if (solde<=0){ statut="payée"; action="aucune"; score=0; classe="t-ok"; }
+    else if (contestations[f.id]){ statut="en litige"; action="escalade humaine immédiate"; score=Infinity; classe="t-litige"; }
+    else if (solde>=500000){ statut="montant élevé"; action="escalade humaine (montant)"; score=solde*retard; classe="t-eleve"; }
+    else { const n=niveau(retard); statut=retard>0?"en retard":"à échéance"; action=n?("relance niveau "+n):"surveiller"; score=solde*retard; classe="t-retard"; }
+    return {id:f.id, client:clients[f.c], canal:canaux[f.c], solde, retard, score, statut, action, classe};
+  }).sort((a,b)=>b.score-a.score);
+  document.getElementById("tbody").innerHTML = lignes.map(l=>
+    `<tr><td>${l.id}</td><td>${l.client}</td><td>${fmt(l.solde)}</td><td>${l.retard} j</td><td>${l.score===Infinity?"ESCALADE":fmt(l.score)}</td><td><span class="tag ${l.classe}">${l.statut}</span></td><td>${l.action}</td></tr>`).join("");
+  document.getElementById("kpi-total").textContent = fmt(lignes.reduce((s,l)=>s+Math.max(l.solde,0),0));
+  document.getElementById("kpi-retard").textContent = lignes.filter(l=>l.retard>0&&l.solde>0).length;
+  document.getElementById("kpi-escalade").textContent = lignes.filter(l=>l.action.startsWith("escalade")).length;
+  document.getElementById("journal").textContent = journal.join("\n");
+  return lignes;
+}
+function log(t){ journal.push(new Date().toISOString().slice(11,19)+"  "+t); }
+log("CALCUL initial : soldes et retards recalculés pour 12 factures (formule solde x retard).");
+log("ESCALADE F-104 : contestation -> aucun envoi automatique.");
+log("ESCALADE F-108 : solde 610 000 FCFA >= seuil 500 000 -> humain.");
+analyser();
+document.getElementById("btn-relances").onclick = ()=>{
+  const lignes = analyser();
+  const modeles = {
+    1:l=>`Bonjour ${l.client}, petit rappel courtois : la facture ${l.id} de ${fmt(l.solde)} FCFA est arrivée à échéance. Merci de régulariser quand vous le pouvez.`,
+    2:l=>`Bonjour ${l.client}, la facture ${l.id} (${fmt(l.solde)} FCFA) accuse ${l.retard} jours de retard. Merci de procéder au règlement ou de nous contacter pour un arrangement.`,
+    3:l=>`Bonjour ${l.client}, la facture ${l.id} (${fmt(l.solde)} FCFA) est en retard de ${l.retard} jours. Nous vous proposons un échéancier en 3 fois. Répondez à ce message pour l'activer.`};
+  let html = "";
+  lignes.forEach(l=>{
+    if (!l.action.startsWith("relance niveau")) return;
+    const n = Number(l.action.split(" ").pop());
+    const cle = l.id+"-"+n;
+    if (envoyees.has(cle)){ log("ANTI-DOUBLE "+l.id+" niveau "+n+" : déjà envoyé, ignoré."); return; }
+    envoyees.add(cle);
+    html += `<div class="msg"><small>${l.canal} simulé · Niveau ${n} · ${l.client}</small>${modeles[n](l)}</div>`;
+    log("RELANCE "+l.id+" niveau "+n+" envoyée (simulé, "+l.canal+").");
+  });
+  document.getElementById("relances").innerHTML = html || '<p class="formule">Aucune nouvelle relance : tout ce qui était dû est déjà parti (anti-double-relance).</p>';
+  document.getElementById("kpi-relances").textContent = envoyees.size;
+  analyser();
+};
+document.getElementById("btn-paiement").onclick = ()=>{
+  paiements["F-102"] = 240000;
+  log("PAIEMENT simulé F-102 : 140 000 FCFA (Mobile Money) -> solde 0, facture retirée des relances.");
+  analyser();
+};
+</script>
+</body>
+</html>
